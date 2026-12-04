@@ -1,0 +1,15 @@
+# Entry point for the deployment pipeline (see ../../README.md).
+# One file per environment: node URLs and load-balancer endpoints never mix.
+version: 1
+name: test
+nodes:
+  - name: app-test-01
+    host: app-test-01.internal
+    base_url: http://app-test-01.internal:8080
+    detach_url: http://lb-test.internal:9000/admin/nodes/app-test-01/detach
+    attach_url: http://lb-test.internal:9000/admin/nodes/app-test-01/attach
+  - name: app-test-02
+    host: app-test-02.internal
+    base_url: http://app-test-02.internal:8080
+    detach_url: http://lb-test.internal:9000/admin/nodes/app-test-02/detach
+    attach_url: http://lb-test.internal:9000/admin/nodes/app-test-02/attach

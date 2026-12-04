@@ -1,0 +1,157 @@
+name: deploy
+
+# Manual, tag-pinned deployment of the member-space platform.
+#
+# Production approvals: the `deploy-prod` job declares `environment: prod`.
+# That GitHub Environment must carry a protection rule with required reviewers, so
+# the run stops in "Waiting for approval" *before any step executes* and only
+# starts once a reviewer approves.  `test` and `staging` use their own
+# environments without reviewers (or with reviewers, if the client prefers).
+#
+# Concurrency: one deployment per environment at a time, and the pipeline itself
+# also takes the Redis lock `deploy:lock:{env}` (30 min TTL).  The two layers are
+# intentionally redundant: a run killed before it releases the lock still blocks
+# the environment until the TTL expires, and the state file records who held it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      env:
+        description: 'target environment'
+        required: true
+        type: choice
+        options:
+          - test
+          - staging
+          - prod
+      image_tag:
+        description: 'immutable image tag (never "latest")'
+        required: true
+        type: string
+      confirm_prod:
+        description: 'for prod only: type DEPLOY-PROD to acknowledge the rollout'
+        required: false
+        type: string
+
+concurrency:
+  group: deploy-${{ inputs.env }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUNBUFFERED: '1'
+
+jobs:
+  guard:
+    name: validate inputs
+    runs-on: ubuntu-latest
+    steps:
+      - name: check env, tag and prod acknowledgement
+        env:
+          TARGET_ENV: ${{ inputs.env }}
+          IMAGE_TAG: ${{ inputs.image_tag }}
+          CONFIRM_PROD: ${{ inputs.confirm_prod }}
+        run: |
+          set -euo pipefail
+          case "${TARGET_ENV}" in
+            test|staging|prod) ;;
+            *) echo "unknown environment ${TARGET_ENV}"; exit 1 ;;
+          esac
+          if [ -z "${IMAGE_TAG}" ] || [ "${IMAGE_TAG}" = "latest" ] || [ "${IMAGE_TAG}" = "main" ]; then
+            echo "image_tag must be an immutable tag, got '${IMAGE_TAG}'"; exit 1
+          fi
+          if [ "${TARGET_ENV}" = "prod" ] && [ "${CONFIRM_PROD}" != "DEPLOY-PROD" ]; then
+            echo "prod deployments require confirm_prod=DEPLOY-PROD"; exit 1
+          fi
+
+  deploy:
+    name: deploy ${{ inputs.env }}
+    needs: guard
+    if: inputs.env != 'prod'
+    runs-on: ubuntu-latest
+    environment:
+      name: ${{ inputs.env }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: install pipeline dependencies
+        run: pip install --disable-pip-version-check --requirement ops/deploy/requirements.txt
+      - name: pre-flight, migrate, rollout, smoke
+        env:
+          DEPLOY_IMAGE_REPO: ${{ vars.DEPLOY_IMAGE_REPO }}
+          DEPLOY_REGISTRY: ${{ vars.DEPLOY_REGISTRY }}
+          DEPLOY_REGISTRY_AUTH: ${{ secrets.DEPLOY_REGISTRY_AUTH }}
+          DEPLOY_REDIS_URL: ${{ secrets.DEPLOY_REDIS_URL }}
+          DEPLOY_TRANSPORT: ${{ vars.DEPLOY_TRANSPORT }}
+          DEPLOY_SSH_BASTION: ${{ vars.DEPLOY_SSH_BASTION }}
+          DEPLOY_SSH_USER: ${{ vars.DEPLOY_SSH_USER }}
+          DEPLOY_NOTIFY_WEBHOOK: ${{ secrets.DEPLOY_NOTIFY_WEBHOOK }}
+          DEPLOY_BACKUP_CMD: ${{ vars.DEPLOY_BACKUP_CMD }}
+          DEPLOY_MIGRATE_CMD: ${{ vars.DEPLOY_MIGRATE_CMD }}
+          DEPLOY_RESTART_CMD: ${{ vars.DEPLOY_RESTART_CMD }}
+          DEPLOY_DRAIN_SECONDS: ${{ vars.DEPLOY_DRAIN_SECONDS || '30' }}
+          DEPLOY_TRIGGERED_BY: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          bash ops/deploy/deploy.sh --env "${{ inputs.env }}" --image-tag "${{ inputs.image_tag }}"
+      - name: publish deployment record and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deploy-${{ inputs.env }}-${{ inputs.image_tag }}
+          path: |
+            ops/deploy/state/*.json
+            ops/deploy/logs/*.log
+          if-no-files-found: warn
+          retention-days: 90
+
+  deploy-prod:
+    name: deploy prod (requires environment approval)
+    needs: guard
+    if: inputs.env == 'prod'
+    runs-on: ubuntu-latest
+    # A protection rule with required reviewers on this environment makes the run
+    # wait before the first step.  Do not remove: this is the approval gate.
+    environment:
+      name: prod
+      url: https://console.internal.example/member-space
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: install pipeline dependencies
+        run: pip install --disable-pip-version-check --requirement ops/deploy/requirements.txt
+      - name: pre-flight, migrate, rollout, smoke
+        env:
+          DEPLOY_IMAGE_REPO: ${{ vars.DEPLOY_IMAGE_REPO }}
+          DEPLOY_REGISTRY: ${{ vars.DEPLOY_REGISTRY }}
+          DEPLOY_REGISTRY_AUTH: ${{ secrets.DEPLOY_REGISTRY_AUTH }}
+          DEPLOY_REDIS_URL: ${{ secrets.DEPLOY_REDIS_URL }}
+          DEPLOY_TRANSPORT: ${{ vars.DEPLOY_TRANSPORT }}
+          DEPLOY_SSH_BASTION: ${{ vars.DEPLOY_SSH_BASTION }}
+          DEPLOY_SSH_USER: ${{ vars.DEPLOY_SSH_USER }}
+          DEPLOY_NOTIFY_WEBHOOK: ${{ secrets.DEPLOY_NOTIFY_WEBHOOK }}
+          DEPLOY_BACKUP_CMD: ${{ vars.DEPLOY_BACKUP_CMD }}
+          DEPLOY_MIGRATE_CMD: ${{ vars.DEPLOY_MIGRATE_CMD }}
+          DEPLOY_RESTART_CMD: ${{ vars.DEPLOY_RESTART_CMD }}
+          DEPLOY_DRAIN_SECONDS: ${{ vars.DEPLOY_DRAIN_SECONDS || '30' }}
+          DEPLOY_APPROVED_BY: ${{ github.actor }}
+          DEPLOY_TRIGGERED_BY: ${{ github.actor }}
+        run: |
+          set -euo pipefail
+          bash ops/deploy/deploy.sh --env prod --image-tag "${{ inputs.image_tag }}" --approved-by "${DEPLOY_APPROVED_BY}"
+      - name: publish deployment record and logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deploy-prod-${{ inputs.image_tag }}
+          path: |
+            ops/deploy/state/*.json
+            ops/deploy/logs/*.log
+          if-no-files-found: warn
+          retention-days: 90

@@ -1,0 +1,13 @@
+name: staging
+version: 1
+nodes:
+  - name: app-stg-01
+    host: app-stg-01.internal
+    base_url: http://app-stg-01.internal:8080
+    detach_url: http://lb-stg.internal:9000/admin/nodes/app-stg-01/detach
+    attach_url: http://lb-stg.internal:9000/admin/nodes/app-stg-01/attach
+  - name: app-stg-02
+    host: app-stg-02.internal
+    base_url: http://app-stg-02.internal:8080
+    detach_url: http://lb-stg.internal:9000/admin/nodes/app-stg-02/detach
+    attach_url: http://lb-stg.internal:9000/admin/nodes/app-stg-02/attach

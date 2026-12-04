@@ -1,0 +1,29 @@
+# Post-rollout smoke test: five read-only endpoints.
+#
+# Rules enforced by deploylib.config.load_smoke_targets:
+#   * every entry must carry read_only: true (a smoke test never mutates data);
+#   * every entry must declare the exact status code it expects;
+#   * the list is called through the load balancer, so a node that was not
+#     attached back to the pool is caught here even if its own /healthz is green.
+version: 1
+smoke:
+  - name: members-list
+    path: /api/v1/members?page=1&per_page=5
+    expect: 200
+    read_only: true
+  - name: resources-list
+    path: /api/v1/resources?page=1&per_page=5
+    expect: 200
+    read_only: true
+  - name: opportunities-list
+    path: /api/v1/opportunities?page=1&per_page=5
+    expect: 200
+    read_only: true
+  - name: knowledge-search
+    path: /api/v1/knowledge/search?q=%E6%8B%9B%E5%95%86
+    expect: 200
+    read_only: true
+  - name: dashboard-summary
+    path: /api/v1/dashboard/summary
+    expect: 200
+    read_only: true

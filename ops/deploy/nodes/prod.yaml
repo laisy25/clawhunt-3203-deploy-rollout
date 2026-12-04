@@ -1,0 +1,15 @@
+name: prod
+version: 1
+# Production rollout order matters: app-prod-02 is drained first so that the
+# node carrying the database migration is the last one to be replaced.
+nodes:
+  - name: app-prod-02
+    host: app-prod-02.internal
+    base_url: http://app-prod-02.internal:8080
+    detach_url: http://lb-prod.internal:9000/admin/nodes/app-prod-02/detach
+    attach_url: http://lb-prod.internal:9000/admin/nodes/app-prod-02/attach
+  - name: app-prod-01
+    host: app-prod-01.internal
+    base_url: http://app-prod-01.internal:8080
+    detach_url: http://lb-prod.internal:9000/admin/nodes/app-prod-01/detach
+    attach_url: http://lb-prod.internal:9000/admin/nodes/app-prod-01/attach
