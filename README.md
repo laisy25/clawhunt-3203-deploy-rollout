@@ -93,8 +93,11 @@ LAB_PG_BIN=/usr/lib/postgresql/16/bin \
   `--approved-by` 时 `deploylib.gates.gate_inputs` 直接拒绝（`evidence/prod-approval-gate.log` 有本机实测输出）；
 * `test` / `staging` 用同名 Environment（不需要 reviewer）。
 
-> 本机没有客户仓库的运行记录，因此交付物里给的是：工作流结构 + 审批门禁的实测输出。
-> 真实 GitHub "Waiting for approval" 截图需在客户仓库按上述配置触发一次，脚本无需改动。
+> 已在本仓库实测一次：`workflow_dispatch`（env=prod）触发后 `guard` 通过，`deploy-prod` 停在
+> **Waiting for approval**，审批前不执行任何 step（运行页
+> https://github.com/laisy25/clawhunt-3203-deploy-rollout/actions/runs/47378569983 ，输出见
+> `evidence/prod-approval-gate.log` 末节；`/environments/prod` 的 protection rule 为 required_reviewers）。
+> 客户仓库只需把审批人换成本方运维负责人。
 
 ## 本地验证做了什么（含与生产的差异）
 
@@ -115,7 +118,9 @@ LAB_PG_BIN=/usr/lib/postgresql/16/bin \
    期间第二次部署被锁拒绝（exit 3，打印持有者）。
 2. `health-fail`：新镜像 v3 在第二台的 `/readyz` 返回 503 → 部署在健康门禁停住、未进入冒烟，
    两台自动回滚到 v2 并挂回负载均衡，state 记 `rolled_back`。
-3. `prod-gate`：prod 未审批被脚本拒绝（exit 2），并且 prod 不允许 local transport。
+3. `prod-gate`：prod 未审批被脚本拒绝（exit 2），并且 prod 不允许 local transport；
+   另在真实 GitHub Actions 上触发一次 `env=prod`，`deploy-prod` 停在 Waiting for approval
+   （https://github.com/laisy25/clawhunt-3203-deploy-rollout/actions/runs/47378569983 ）。
 
 ## 已知限制
 

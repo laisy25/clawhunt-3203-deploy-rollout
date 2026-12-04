@@ -48,3 +48,28 @@ deploy: configuration error: prod deploys must run through a bastion or cloud as
 [PASS] no prod state file was created: False
 
 RESULT: PASS
+
+=== AC4 补充证据：真实 GitHub Actions 运行（prod 审批前等待中）===
+
+运行页: https://github.com/laisy25/clawhunt-3203-deploy-rollout/actions/runs/47378569983
+仓库: https://github.com/laisy25/clawhunt-3203-deploy-rollout
+触发: workflow_dispatch, env=prod, image_tag=2026.12.05-lab, confirm_prod=DEPLOY-PROD
+环境: prod 已配置 protection rule = required_reviewers（1 名审批人），因此 deploy-prod 作业在执行任何 step 之前等待审批。
+
+--- gh run view 47378569983 ---
+* main deploy · 47378569983
+Triggered via workflow_dispatch less than a minute ago
+
+JOBS
+✓ validate inputs in 3s (ID 145200201682)
+* deploy prod (requires environment approval) (ID 145200249626)
+- deploy ${{ inputs.env }} in 0s (ID 145200253784)
+
+For more information about a job, try: gh run view --job=<job-id>
+View this run on GitHub: https://github.com/laisy25/clawhunt-3203-deploy-rollout/actions/runs/47378569983
+
+--- GitHub API: pending_deployments（说明该运行正等待 environment=prod 的审批）---
+[{"environment":{"id":29595708114,"node_id":"EN_kwDOWHBSjc8AAAAG5Aqq0g","name":"prod","url":"https://api.github.com/repos/laisy25/clawhunt-3203-deploy-rollout/environments/prod","html_url":"https://github.com/laisy25/clawhunt-3203-deploy-rollout/deployments/activity_log?environments_filter=prod"},"wait_timer":0,"wait_timer_started_at":null,"current_user_can_approve":true,"reviewers":[{"type":"User","reviewer":{"login":"laisy25","id":238795839,"node_id":"U_kgDODju8Pw","avatar_url":"https://avatars.githubusercontent.com/u/238795839?u=d47d3fd0147da9c52d4f9be591d77b70209e3208&v=4","gravatar_id":"","url":"https://api.github.com/users/laisy25","html_url":"https://github.com/laisy25","followers_url":"https://api.github.com/users/laisy25/followers","following_url":"https://api.github.com/users/laisy25/following{/other_user}","gists_url":"https://api.github.com/users/laisy25/gists{/gist_id}","starred_url":"https://api.github.com/users/laisy25/starred{/owner}{/repo}","subscriptions_url":"https://api.github.com/users/laisy25/subscriptions","organizations_url":"https://api.github.com/users/laisy25/orgs","repos_url":"https://api.github.com/users/laisy25/repos","events_url":"https://api.github.com/users/laisy25/events{/privacy}","received_events_url":"https://api.github.com/users/laisy25/received_events","type":"User","user_view_type":"public","site_admin":false}}]}]
+
+说明：以上为 GitHub 侧强制行为，不是脚本提示；审批通过前不会 checkout、不会执行 deploy.sh、不会触碰任何节点。
+审批前 guard 作业已通过（validate inputs），deploy-prod 停在等待状态。
