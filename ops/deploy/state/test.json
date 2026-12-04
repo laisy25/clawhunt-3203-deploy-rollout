@@ -1,8 +1,8 @@
 {
   "alembic_revision": "0002",
   "current_tag": "v2",
-  "deploy_id": "e65e8fccad76",
-  "duration_seconds": 16.81,
+  "deploy_id": "4978c412cc06",
+  "duration_seconds": 16.48,
   "env": "test",
   "fence": 3,
   "last_error": "rollout: app-test-02 did not pass 3 consecutive /healthz+/readyz probes:   probe 27: readyz FAILED (503) GET http://127.0.0.1:21004/readyz -> HTTP 503 -> streak reset 0/3\n  probe 28: readyz FAILED (503) GET http://127.0.0.1:21004/readyz -> HTTP 503 -> streak reset 0/3\n  probe 29: readyz FAILED (503) GET http://127.0.0.1:21004/readyz -> HTTP 503 -> streak reset 0/3\n  probe 30: readyz FAILED (503) GET http://127.0.0.1:21004/readyz -> HTTP 503 -> streak reset 0/3",
@@ -11,6 +11,6 @@
   "previous_tag": "v2",
   "rolled_back_to": "v2",
   "smoke": {},
-  "triggered_at": "2026-12-05T00:38:30+0800",
+  "triggered_at": "2026-12-05T00:50:15+0800",
   "triggered_by": "ops-lab"
 }

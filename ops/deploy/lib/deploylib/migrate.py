@@ -125,6 +125,38 @@ def lineage(revisions: dict[str, Revision], head: Revision) -> list[Revision]:
     return chain
 
 
+DESTRUCTIVE_OPS = ("drop_column", "drop_table", "drop_constraint", "alter_column")
+RAW_DESTRUCTIVE = ("DROP COLUMN", "DROP TABLE", "ALTER COLUMN", "SET NOT NULL")
+
+
+def _destructive_in_upgrade(path: Path) -> list[str]:
+    """Detect "remove or narrow something" DDL inside ``upgrade()``.
+
+    The brief says migrations must be backward compatible: *only add*; dropping a
+    column belongs to the next release.  Inspecting only ``upgrade()`` keeps the
+    legitimate ``downgrade()`` (which must drop what it created) out of the gate.
+    """
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    findings: list[str] = []
+    for node in tree.body:
+        if not (isinstance(node, ast.FunctionDef) and node.name == "upgrade"):
+            continue
+        for stmt in node.body:
+            for call in ast.walk(stmt):
+                if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute):
+                    name = call.func.attr
+                    if name in DESTRUCTIVE_OPS:
+                        findings.append(name)
+                    if name in ("execute", "exec_driver_sql"):
+                        for arg in call.args:
+                            if isinstance(arg, ast.Constant) and isinstance(arg.value, str):
+                                upper = arg.value.upper()
+                                for token in RAW_DESTRUCTIVE:
+                                    if token in upper:
+                                        findings.append(f"raw DDL {token}")
+    return findings
+
+
 def inspect_migration_tree(alembic_dir: Path) -> tuple[Revision, bool, list[str]]:
     """Return ``(head, reversible, notes)`` for the migration tree in the repo."""
     revisions = load_revisions(alembic_dir)
@@ -136,6 +168,9 @@ def inspect_migration_tree(alembic_dir: Path) -> tuple[Revision, bool, list[str]
         if not rev.reversible:
             reversible = False
             notes.append(f"{rev.rev} ({rev.path.name}) has a no-op downgrade() -> not reversible")
+        destructive = _destructive_in_upgrade(rev.path)
+        if destructive:
+            notes.append(f"{rev.rev} ({rev.path.name}) upgrade() is destructive: {', '.join(sorted(set(destructive)))}")
     return head, reversible, notes
 
 
@@ -167,6 +202,15 @@ def run_migration(config: Config, transport, node, *, log) -> dict:
             f"head {head.rev} is not reversible and DEPLOY_ALLOW_IRREVERSIBLE is not set",
             step="migrate",
             detail="split the migration into an additive step (this release) and a cleanup step (next release)",
+        )
+    destructive = [
+        note for note in notes if "upgrade() is destructive" in note
+    ]
+    if destructive and not config.allow_irreversible:
+        raise StepFailed(
+            "the migration chain removes or narrows a database object; this release must be additive only",
+            step="migrate",
+            detail="; ".join(destructive) + " | move the removal into the next release (only-add rule)",
         )
 
     backup_cmd = config.render(config.backup_cmd, node=node.name, alembic_dir=str(config.alembic_dir))
